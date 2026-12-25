@@ -3095,6 +3095,8 @@ const PRE=LOC?.pre||'evidence-',ls=(k,v)=>mem(localStorage,PRE+k,v),ss=(k,v)=>me
 // réponse lisible : numéro de case, mots remis dans l'ordre, ou texte tapé
 const aff=(q,v)=>{if(!v)return'';if(q.g){const t=(q.g.t[v-1]||'').replace(/<[^>]*>/g,'');return t||'case '+v}if(q.ci)return v.toUpperCase();if(q.ord)return[...v].map(i=>q.ord[i]).join(', ');return v};
 const DUREES=[45,60,90,0],duree=d=>d?d+' s':'Sans limite',choixD=v=>`<div class="stack"><b id="ld">Temps par question</b><div class="row du" role="group" aria-labelledby="ld">${DUREES.map(d=>`<button id="d${d}" class="${v===d?'go':''}" aria-pressed="${v===d}">${duree(d)}</button>`).join('')}</div></div>`;
+const MODES=[1,0],choixM=v=>`<div class="stack"><b id="lm">Si on se trompe</b><div class="row du" role="group" aria-labelledby="lm">${MODES.map(m=>`<button id="m${m}" class="${v===m?'go':''}" aria-pressed="${v===m}">${m?'On continue':'On est éliminé'}</button>`).join('')}</div></div>`;
+const regle=m=>m?'Une erreur ne t\'élimine pas : tu joues les 12 questions. Celui qui a le plus de bonnes réponses gagne la cagnotte (pour de faux).':'Une erreur et tu es éliminé. Chaque éliminé ajoute 1\u00a0000\u00a0€ (pour de faux) à la cagnotte. Tu as un joker pour passer une question.';
 const euro=n=>n.toLocaleString('fr-FR')+' €',rid=()=>Math.random().toString(36).slice(2,9);
 const pid=ss('pid')||rid();ss('pid',pid);
 let nom=ls('nom')||'',room=null,etat='attente',peers=[];
@@ -3119,7 +3121,7 @@ const recu=()=>{if(chez&&!hote){const h=parties().find(p=>p.pid===chez);if(h){G=
 // places des joueurs : au centre du premier rang, puis du rang derrière, etc.
 const PLACES=[[76,99,88],[54,75,65],[34,53,44]].flatMap(([a,b,m])=>[...Array(100).keys()].filter(i=>i>=a&&i<=b&&(i-m)%2===0).sort((x,y)=>Math.abs(x-m)-Math.abs(y-m)||y-x));
 // ---- règles, côté animateur ----
-const creer=solo=>{hote=true;chez=null;moi={};G={id:rid(),solo,ph:'lobby',lv:0,q:[],o:'',P:{},d:ls('d')??60,pot:0};if(solo)lancer();else{envoyer();dessiner()}};
+const creer=solo=>{hote=true;chez=null;moi={};G={id:rid(),solo,ph:'lobby',lv:0,q:[],o:'',P:{},d:ls('d')??60,m:ls('m')??1,pot:0};if(solo)lancer();else{envoyer();dessiner()}};
 const lancer=()=>{const pris=ls('vues')||[],nb={};let avant='';
   const q=PALIERS.map((_,l)=>{let t=QS.map((x,i)=>i).filter(i=>QS[i].l===l),n=t.filter(i=>!pris.includes(i));
     if(!n.length){t.forEach(i=>pris.splice(pris.indexOf(i),1));n=t}
@@ -3134,7 +3136,8 @@ const fermer=()=>{if(!hote||G.ph!=='q')return;const q=QS[G.q[G.lv]],o=[...G.o],t
   const sieges=Object.values(G.P).map(p=>p.s);G.am=0;
   o.forEach((x,i)=>{if(x==='0'&&!sieges.includes(i)&&Math.random()>tient){o[i]='1';G.am++}});
   for(const id in G.P){const p=G.P[id],r=rep(id),ok=juste(q,r?.v);p.r=r?.j?'Joker':aff(q,String(r?.v??'')).slice(0,40);p.ok=ok?1:0;if(ok)p.c++;
-    if(p.v&&r?.j&&!p.j&&G.lv<11){p.j=1;G.pot+=1000;p.ok=2}
+    if(p.v&&r?.j&&!p.j&&G.lv<11&&!G.m){p.j=1;G.pot+=1000;p.ok=2}
+    else if(p.v&&!ok&&G.m)G.pot+=1000;
     else if(p.v&&!ok){p.v=0;p.t=G.lv;o[p.s]='1';G.am++}}
   G.pot+=G.am*1000;G.o=o.join('');G.ph='r';envoyer();dessiner()};
 const suite=()=>{if(G.lv===11||!G.o.includes('0'))G.ph='end';else{G.lv++;G.ph='q'}moi={};envoyer();dessiner()};
@@ -3154,7 +3157,7 @@ const clic=(id,f)=>{const e=$(id);if(e)e.onclick=f};
 // ---- écrans ----
 const dessiner=()=>{
   if(G&&!hote&&!chez)G=null;
-  const jeu=G&&G.ph!=='lobby',k=[etat,!!G,hote,G?.id,G?.ph,G?.lv,moi.k,chez,G?'':parties().map(p=>p.pid+p.g.ph).join(),G?.ph==='lobby'?JSON.stringify(inscrits())+G.d+LOC?.adr:'' ].join('|');
+  const jeu=G&&G.ph!=='lobby',k=[etat,!!G,hote,G?.id,G?.ph,G?.lv,moi.k,chez,G?'':parties().map(p=>p.pid+p.g.ph).join(),G?.ph==='lobby'?JSON.stringify(inscrits())+G.d+G.m+LOC?.adr:'' ].join('|');
   if(k===cle)return maj();
   const saisi=$('nom')?.value,foc=document.activeElement?.id;cle=k;
   if(!G)accueil();else if(!jeu)salon();else if(G.ph==='q')question();else if(G.ph==='r')bilan();else final();
@@ -3162,21 +3165,21 @@ const dessiner=()=>{
   if(jeu)scrollTo(0,0);maj()};
 const accueil=()=>{const ps=parties();app.innerHTML=`<h1>L'Évidence</h1>${tribune()}<h2>100 candidats, 12 questions, une seule règle : bien regarder.</h2>
  <label for="nom">Ton prénom<input id="nom" maxlength="14" autocomplete="given-name" value="${esc(nom)}"></label>
- ${LOC&&!LOC.hote?'':choixD(ls('d')??60)}
+ ${LOC&&!LOC.hote?'':choixM(ls('m')??1)+choixD(ls('d')??60)}
  <div class="stack">${ps.map((p,i)=>`<button class="red" id="j${i}" ${p.g.ph==='lobby'?'':'disabled'}>${p.g.ph==='lobby'?'Rejoindre la partie de ':'Partie déjà lancée par '}${esc(String(p.n||'?').slice(0,14))}</button>`).join('')}
  ${LOC&&!LOC.hote?(ps.length?'':'<p id="att0"><b>Le bouton pour rejoindre apparaîtra ici dès que la partie sera ouverte.</b></p>'):`<button class="${ps.length?'':'red'}" id="fam" ${etat==='relie'?'':'disabled'}>Créer une partie en famille</button>`}<button class="go" id="solo">Jouer seul contre 99 candidats</button></div>
- <p class="note">${etat==='attente'?'Connexion aux autres téléphones…':etat==='seul'?'Le jeu en famille n\'est pas disponible sur ce téléphone pour le moment. Le mode seul marche.':LOC?(!LOC.hote?'':LOC.enligne?'Tu enverras un lien aux autres. Ils n\'ont rien à installer, et vous pouvez être loin les uns des autres.':'Les autres n\'ont rien à installer : ils scannent un QR code. Pas besoin d\'internet.'):'Pour jouer en famille, tout le monde ouvre la même page.'} Une erreur et tu es éliminé. Chaque éliminé ajoute 1\u00a0000\u00a0€ (pour de faux) à la cagnotte. Tu as un joker pour passer une question.</p>${LOC?.enligne&&!LOC.hote?'<button id="perso">Créer ma propre partie</button>':''}`;
+ <p class="note">${etat==='attente'?'Connexion aux autres téléphones…':etat==='seul'?'Le jeu en famille n\'est pas disponible sur ce téléphone pour le moment. Le mode seul marche.':LOC?(!LOC.hote?'':LOC.enligne?'Tu enverras un lien aux autres. Ils n\'ont rien à installer, et vous pouvez être loin les uns des autres.':'Les autres n\'ont rien à installer : ils scannent un QR code. Pas besoin d\'internet.'):'Pour jouer en famille, tout le monde ouvre la même page.'} <span id="reg">${LOC&&!LOC.hote?'':regle(ls('m')??1)}</span></p>${LOC?.enligne&&!LOC.hote?'<button id="perso">Créer ma propre partie</button>':''}`;
  const f=g=>()=>{nom=$('nom').value.trim().slice(0,14);if(!nom){$('nom').focus();$('nom').placeholder='Écris ton prénom d\'abord';return}ls('nom',nom);g()};
- ps.forEach((p,i)=>clic('j'+i,f(()=>{chez=p.pid;hote=false;G=p.g;vu=Date.now();moi={};envoyer();dessiner()})));DUREES.forEach(d=>clic('d'+d,()=>{ls('d',d);DUREES.forEach(x=>{const b=$('d'+x);b.className=x===d?'go':'';b.setAttribute('aria-pressed',x===d)})}));clic('fam',f(()=>creer(false)));clic('solo',f(()=>creer(true)));clic('perso',()=>LOC.chezMoi())};
+ ps.forEach((p,i)=>clic('j'+i,f(()=>{chez=p.pid;hote=false;G=p.g;vu=Date.now();moi={};envoyer();dessiner()})));MODES.forEach(m=>clic('m'+m,()=>{ls('m',m);MODES.forEach(x=>{const b=$('m'+x);b.className=x===m?'go':'';b.setAttribute('aria-pressed',x===m)});$('reg').textContent=regle(m)}));DUREES.forEach(d=>clic('d'+d,()=>{ls('d',d);DUREES.forEach(x=>{const b=$('d'+x);b.className=x===d?'go':'';b.setAttribute('aria-pressed',x===d)})}));clic('fam',f(()=>creer(false)));clic('solo',f(()=>creer(true)));clic('perso',()=>LOC.chezMoi())};
 const invitation=()=>{const a=LOC.adr[LOC.i%LOC.adr.length];if(!a)return `<div class="pic sm"><div>Ton téléphone n'est relié à aucun Wi-Fi.<br>Connecte-toi au Wi-Fi, ou active ton partage de connexion.<br>Le QR code apparaîtra ici.</div></div>`;
   const c=qrcode(0,'M');c.addData(a);c.make();
   return `<div class="pic qr"><div>${c.createSvgTag({cellSize:4,margin:8,scalable:true})}<p>${esc(a.replace(/^https?:\/\//,''))}</p></div></div>
   ${LOC.enligne?`<button class="go" id="part">Envoyer le lien</button><p id="copie">Envoie ce lien (WhatsApp, SMS…) ou fais scanner le code. Il restera le même pour tes prochaines parties. Reviens ensuite sur cette page.</p>`:`<ol><li>Tout le monde se met sur le même Wi-Fi que toi, ou sur ton partage de connexion.</li><li>Chacun scanne ce code avec son appareil photo, puis écrit son prénom.</li></ol>`}${LOC.adr.length>1?'<button id="adr">Le code ne marche pas ? Essayer l\'autre réseau</button>':''}`};
 const salon=()=>{const t=hote?inscrits():[...pr().filter(p=>p.chez===chez||p.pid===chez)];
- app.innerHTML=`<h2>${hote?'Ta partie est ouverte':'Tu es dans la partie'}</h2>${hote&&LOC?invitation():tribune()}<p>${hote?(LOC?'Le reste de la tribune est joué par le jeu.':'Les autres ouvrent la même page et touchent « Rejoindre ». Le reste de la tribune est joué par le jeu.'):'L\'animateur va lancer la partie.'}</p>
+ app.innerHTML=`<h2>${hote?'Ta partie est ouverte':'Tu es dans la partie'}</h2>${hote&&LOC?invitation():tribune()}<p>${hote?(LOC?'Le reste de la tribune est joué par le jeu.':'Les autres ouvrent la même page et touchent « Rejoindre ». Le reste de la tribune est joué par le jeu.'):'L\'animateur va lancer la partie. '+regle(G.m)}</p>
  ${liste(t,p=>`<li><span>${esc(String(p.n||'Joueur').slice(0,14))}</span><b>${p.pid===pid?'toi':''}</b></li>`)}
- ${hote?`${choixD(G.d)}<button class="red push fix" id="go">Lancer avec ${t.length} joueur${t.length>1?'s':''}</button>`:''}<button id="q">Quitter</button>`;
- DUREES.forEach(d=>clic('d'+d,()=>{G.d=d;ls('d',d);envoyer();dessiner()}));clic('go',lancer);clic('q',quitter);clic('part',()=>LOC.partager(t=>{if($('copie'))$('copie').textContent=t}));clic('adr',()=>{LOC.i++;cle='';dessiner()})};
+ ${hote?`${choixM(G.m?1:0)}${choixD(G.d)}<button class="red push fix" id="go">Lancer avec ${t.length} joueur${t.length>1?'s':''}</button>`:''}<button id="q">Quitter</button>`;
+ MODES.forEach(m=>clic('m'+m,()=>{G.m=m;ls('m',m);envoyer();dessiner()}));DUREES.forEach(d=>clic('d'+d,()=>{G.d=d;ls('d',d);envoyer();dessiner()}));clic('go',lancer);clic('q',quitter);clic('part',()=>LOC.partager(t=>{if($('copie'))$('copie').textContent=t}));clic('adr',()=>{LOC.i++;cle='';dessiner()})};
 const tete=()=>`<div class="top"><span>Question ${G.lv+1} sur 12</span><span>${reste()} en jeu</span></div><div class="top"><span class="big">${euro(G.pot)}</span><span>environ ${PALIERS[G.lv]} % trouvent</span></div>`;
 const dessinQ=q=>q.pic?`<div class="pic ${q.pic.replace(/<[^>]*>/g,'').length>24&&!q.pic.startsWith('<svg')?'sm':''}"><div>${q.pic}</div></div>`:'';
 const grilleQ=(q,ok)=>`<div class="gr" style="--n:${q.g.n}">${q.g.t.map((x,i)=>`<button id="g${i}" aria-label="Case ${i+1}${x.includes('<svg')?'':' '+x.replace(/<[^>]*>/g,'')}" ${ok?'disabled':''} class="${ok?q.a[0]==i+1?'ok':'non':''}">${x}</button>`).join('')}</div>`;
@@ -3188,7 +3191,7 @@ const question=()=>{const q=QS[G.q[G.lv]],P=G.P[pid],fait=moi.k===kq();if(minK!=
  app.innerHTML=`${tete()}${G.d?'<div class="tps"><div class="bar"><i id="t"></i></div><b id="sec"></b></div>':''}${P&&!P.v?'<p class="note"><b>Tu es éliminé, mais continue : tes bonnes réponses comptent au classement.</b></p>':''}<h2>${q.q}</h2>${dessinQ(q)}
  ${!P?'<p>Tu regardes cette partie. Tu joueras à la prochaine.</p>':fait?`<h2>${moi.j?'Joker joué.':'Réponse envoyée : '+esc(aff(q,moi.v)||'rien')}</h2><p id="att">On attend les autres…</p>`:
  (q.c?`<div class="ch">${q.c.map((c,i)=>`<button id="c${i}">${c}</button>`).join('')}</div>`:q.g?grilleQ(q):q.ci?imagesQ(q):q.ord?ordreQ(q):`<form id="f" class="stack"><label for="v">${q.n?'Ta réponse en chiffres':'Ta réponse'}<input id="v" ${q.n?'inputmode="decimal"':'autocapitalize="characters"'} autocomplete="off" maxlength="40"></label><button class="go">Valider</button></form>`)+
- (P.v&&!P.j&&G.lv<11?'<button id="jk">Utiliser mon joker</button>':'')}
+ (P.v&&!P.j&&G.lv<11&&!G.m?'<button id="jk">Utiliser mon joker</button>':'')}
  ${hote&&!G.solo?'<button id="stop" class="push">Fermer la question maintenant</button>':''}`;
  q.c?.forEach((c,i)=>clic('c'+i,()=>repondre(c)));q.g?.t.forEach((_,i)=>clic('g'+i,()=>repondre(i+1)));q.ci?.forEach((_,i)=>clic('i'+i,()=>repondre('abcd'[i])));
  if($('ov')){majO(q);q.ord.forEach((_,i)=>clic('o'+i,()=>{rang.includes(i)?rang=rang.filter(x=>x!==i):rang.push(i);majO(q)}));clic('ov',()=>repondre(rang.join('')))}
@@ -3197,12 +3200,14 @@ const bilan=()=>{const q=QS[G.q[G.lv]],P=G.P[pid],t=Object.entries(G.P);
  app.innerHTML=`<div class="top"><span>Question ${G.lv+1} sur 12</span><span class="big">${euro(G.pot)}</span></div>${tribune()}
  <h2>${!P?'':P.ok===2?'Joker : tu restes en jeu. ':P.ok?(P.v?'Bien vu ! ':'Bonne réponse ! '):P.t===G.lv?'Éliminé. ':'Raté. '}La réponse était ${q.s}.</h2>${dessinQ(q)}${q.g?grilleQ(q,1):q.ci?imagesQ(q,1):''}<p>${q.e}</p>
  <p><b>${G.am} éliminé${G.am>1?'s':''}, il reste ${reste()} candidat${reste()>1?'s':''}.</b></p>
- ${G.solo?'':liste(t,([id,p])=>`<li class="${p.v?'':'x'}"><span>${esc(p.n)}${id===pid?' (toi)':''} : ${esc(p.r||'rien')}</span><b>${p.ok===2?'joker':p.ok?'juste':'faux'}</b></li>`)}
+ ${G.solo?(G.m&&P?`<p>Ton score : <b>${P.c} sur ${G.lv+1}</b></p>`:''):liste(t,([id,p])=>`<li class="${p.v?'':'x'}"><span>${esc(p.n)}${id===pid?' (toi)':''} : ${esc(p.r||'rien')}</span><b>${p.ok===2?'joker':p.ok?'juste':'faux'}${G.m?` (${p.c} sur ${G.lv+1})`:''}</b></li>`)}
  ${hote?`<button class="red push fix" id="n">${G.lv===11||!reste()?'Voir le résultat':'Question suivante'}</button><button id="q">Arrêter la partie</button>`:'<p class="push">L\'animateur passe à la suite.</p><button id="q">Quitter</button>'}`;
  clic('n',suite);clic('q',quitter)};
-const final=()=>{const t=Object.entries(G.P).sort((a,b)=>b[1].v-a[1].v||b[1].c-a[1].c),g=t.filter(x=>x[1].v),r=reste(),P=G.P[pid];
- app.innerHTML=`<h1>${euro(G.pot)}</h1>${tribune()}<h2>${!r?'Plus personne en jeu. La cagnotte est perdue.':g.length?`${g.map(x=>esc(x[1].n)).join(', ')} ${g.length>1?'vont':'va'} au bout ! Part de chacun : ${euro(Math.floor(G.pot/r))}.`:`${r} candidat${r>1?'s':''} de la tribune ${r>1?'partent':'part'} avec la cagnotte.`}</h2>
- ${liste(t,([id,p])=>`<li class="${p.v?'':'x'}"><span>${esc(p.n)}${id===pid?' (toi)':''}</span><b>${p.c} sur ${G.lv+1}</b></li>`)}<p class="note">Le classement compte aussi les bonnes réponses données après l'élimination.</p>
+const final=()=>{const t=Object.entries(G.P).sort((a,b)=>b[1].v-a[1].v||b[1].c-a[1].c),g=t.filter(x=>x[1].v),r=reste(),P=G.P[pid],mx=Math.max(...t.map(x=>x[1].c)),top=t.filter(x=>x[1].c===mx),n=G.lv+1,bots=r-g.length,s=x=>x>1?'s':'';
+ const finM=G.solo?`Tu as trouvé ${mx} bonne${s(mx)} réponse${s(mx)}. ${bots>0?`${bots} candidat${s(bots)} de la tribune ${bots>1?'ont':'a'} tout trouvé.`:'Personne dans la tribune n\'a tout trouvé.'}`:!mx?'Aucune bonne réponse. Personne ne gagne la cagnotte.':
+  `${top.map(x=>esc(x[1].n)).join(', ')} ${top.length>1?`sont à égalité et se partagent la cagnotte : ${euro(Math.floor(G.pot/top.length))} chacun`:'gagne la cagnotte'}, avec ${mx} bonne${s(mx)} réponse${s(mx)} sur ${n} !`;
+ app.innerHTML=`<h1>${G.m&&G.solo?`${mx} sur ${n}`:euro(G.pot)}</h1>${tribune()}<h2>${G.m?finM:!r?'Plus personne en jeu. La cagnotte est perdue.':g.length?`${g.map(x=>esc(x[1].n)).join(', ')} ${g.length>1?'vont':'va'} au bout ! Part de chacun : ${euro(Math.floor(G.pot/r))}.`:`${r} candidat${r>1?'s':''} de la tribune ${r>1?'partent':'part'} avec la cagnotte.`}</h2>
+ ${liste(t,([id,p])=>`<li class="${(G.m?p.c===mx:p.v)?'':'x'}"><span>${esc(p.n)}${id===pid?' (toi)':''}</span><b>${p.c} sur ${G.lv+1}</b></li>`)}${G.m?'':'<p class="note">Le classement compte aussi les bonnes réponses données après l\'élimination.</p>'}
  ${hote?'<button class="red push" id="re">Rejouer</button>':''}<button id="q">Retour à l'accueil</button>`;
  clic('re',()=>{if(G.solo)lancer();else{G={...G,ph:'lobby',id:rid(),o:'',P:{},q:[],lv:0};moi={};envoyer();dessiner()}});clic('q',quitter)};
 const maj=()=>{if(G?.ph!=='q')return;const t=Math.max(0,fin-Date.now());if($('t')){$('t').style.transform=`scaleX(${t/G.d/1000})`;$('sec').textContent=Math.ceil(t/1000)+' s'}
