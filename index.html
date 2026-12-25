@@ -2332,15 +2332,581 @@ var qrcode = function() {
 }));
 
 </script><script>
-// Relie les téléphones par internet : chacun envoie son état, chiffré, à des relais publics de messages (MQTT).
+(() => {
+  var __defProp = Object.defineProperty;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+
+  // node_modules/@noble/secp256k1/index.js
+  var secp256k1_CURVE = {
+    p: 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn,
+    n: 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n,
+    h: 1n,
+    a: 0n,
+    b: 7n,
+    Gx: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
+    Gy: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n
+  };
+  var { p: P, n: N, Gx, Gy, b: _b } = secp256k1_CURVE;
+  var L = 32;
+  var L2 = 64;
+  var lengths = {
+    publicKey: L + 1,
+    publicKeyUncompressed: L2 + 1,
+    signature: L2,
+    seed: L + L / 2
+  };
+  var captureTrace = (...args) => {
+    if ("captureStackTrace" in Error && typeof Error.captureStackTrace === "function") {
+      Error.captureStackTrace(...args);
+    }
+  };
+  var err = (message = "") => {
+    const e = new Error(message);
+    captureTrace(e, err);
+    throw e;
+  };
+  var isBig = (n) => typeof n === "bigint";
+  var isStr = (s) => typeof s === "string";
+  var isBytes = (a) => a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array";
+  var abytes = (value, length, title = "") => {
+    const bytes = isBytes(value);
+    const len = value?.length;
+    const needsLen = length !== void 0;
+    if (!bytes || needsLen && len !== length) {
+      const prefix = title && `"${title}" `;
+      const ofLen = needsLen ? ` of length ${length}` : "";
+      const got = bytes ? `length=${len}` : `type=${typeof value}`;
+      err(prefix + "expected Uint8Array" + ofLen + ", got " + got);
+    }
+    return value;
+  };
+  var u8n = (len) => new Uint8Array(len);
+  var padh = (n, pad) => n.toString(16).padStart(pad, "0");
+  var bytesToHex = (b) => Array.from(abytes(b)).map((e) => padh(e, 2)).join("");
+  var C = { _0: 48, _9: 57, A: 65, F: 70, a: 97, f: 102 };
+  var _ch = (ch) => {
+    if (ch >= C._0 && ch <= C._9)
+      return ch - C._0;
+    if (ch >= C.A && ch <= C.F)
+      return ch - (C.A - 10);
+    if (ch >= C.a && ch <= C.f)
+      return ch - (C.a - 10);
+    return;
+  };
+  var hexToBytes = (hex) => {
+    const e = "hex invalid";
+    if (!isStr(hex))
+      return err(e);
+    const hl = hex.length;
+    const al = hl / 2;
+    if (hl % 2)
+      return err(e);
+    const array = u8n(al);
+    for (let ai = 0, hi = 0; ai < al; ai++, hi += 2) {
+      const n1 = _ch(hex.charCodeAt(hi));
+      const n2 = _ch(hex.charCodeAt(hi + 1));
+      if (n1 === void 0 || n2 === void 0)
+        return err(e);
+      array[ai] = n1 * 16 + n2;
+    }
+    return array;
+  };
+  var cr = () => globalThis?.crypto;
+  var subtle = () => cr()?.subtle ?? err("crypto.subtle must be defined, consider polyfill");
+  var concatBytes = (...arrs) => {
+    const r = u8n(arrs.reduce((sum, a) => sum + abytes(a).length, 0));
+    let pad = 0;
+    arrs.forEach((a) => {
+      r.set(a, pad);
+      pad += a.length;
+    });
+    return r;
+  };
+  var randomBytes = (len = L) => {
+    const c = cr();
+    return c.getRandomValues(u8n(len));
+  };
+  var big = BigInt;
+  var arange = (n, min, max, msg = "bad number: out of range") => isBig(n) && min <= n && n < max ? n : err(msg);
+  var M = (a, b = P) => {
+    const r = a % b;
+    return r >= 0n ? r : b + r;
+  };
+  var modN = (a) => M(a, N);
+  var invert = (num, md) => {
+    if (num === 0n || md <= 0n)
+      err("no inverse n=" + num + " mod=" + md);
+    let a = M(num, md), b = md, x = 0n, y = 1n, u = 1n, v = 0n;
+    while (a !== 0n) {
+      const q = b / a, r = b % a;
+      const m = x - u * q, n = y - v * q;
+      b = a, a = r, x = u, y = v, u = m, v = n;
+    }
+    return b === 1n ? M(x, md) : err("no inverse");
+  };
+  var callHash = (name) => {
+    const fn = hashes[name];
+    if (typeof fn !== "function")
+      err("hashes." + name + " not set");
+    return fn;
+  };
+  var apoint = (p) => p instanceof Point ? p : err("Point expected");
+  var koblitz = (x) => M(M(x * x) * x + _b);
+  var FpIsValid = (n) => arange(n, 0n, P);
+  var FpIsValidNot0 = (n) => arange(n, 1n, P);
+  var FnIsValidNot0 = (n) => arange(n, 1n, N);
+  var isEven = (y) => (y & 1n) === 0n;
+  var u8of = (n) => Uint8Array.of(n);
+  var getPrefix = (y) => u8of(isEven(y) ? 2 : 3);
+  var lift_x = (x) => {
+    const c = koblitz(FpIsValidNot0(x));
+    let r = 1n;
+    for (let num = c, e = (P + 1n) / 4n; e > 0n; e >>= 1n) {
+      if (e & 1n)
+        r = r * num % P;
+      num = num * num % P;
+    }
+    return M(r * r) === c ? r : err("sqrt invalid");
+  };
+  var _Point = class _Point {
+    constructor(X, Y, Z) {
+      __publicField(this, "X");
+      __publicField(this, "Y");
+      __publicField(this, "Z");
+      this.X = FpIsValid(X);
+      this.Y = FpIsValidNot0(Y);
+      this.Z = FpIsValid(Z);
+      Object.freeze(this);
+    }
+    static CURVE() {
+      return secp256k1_CURVE;
+    }
+    /** Create 3d xyz point from 2d xy. (0, 0) => (0, 1, 0), not (0, 0, 1) */
+    static fromAffine(ap) {
+      const { x, y } = ap;
+      return x === 0n && y === 0n ? I : new _Point(x, y, 1n);
+    }
+    /** Convert Uint8Array or hex string to Point. */
+    static fromBytes(bytes) {
+      abytes(bytes);
+      const { publicKey: comp, publicKeyUncompressed: uncomp } = lengths;
+      let p = void 0;
+      const length = bytes.length;
+      const head = bytes[0];
+      const tail = bytes.subarray(1);
+      const x = sliceBytesNumBE(tail, 0, L);
+      if (length === comp && (head === 2 || head === 3)) {
+        let y = lift_x(x);
+        const evenY = isEven(y);
+        const evenH = isEven(big(head));
+        if (evenH !== evenY)
+          y = M(-y);
+        p = new _Point(x, y, 1n);
+      }
+      if (length === uncomp && head === 4)
+        p = new _Point(x, sliceBytesNumBE(tail, L, L2), 1n);
+      return p ? p.assertValidity() : err("bad point: not on curve");
+    }
+    static fromHex(hex) {
+      return _Point.fromBytes(hexToBytes(hex));
+    }
+    get x() {
+      return this.toAffine().x;
+    }
+    get y() {
+      return this.toAffine().y;
+    }
+    /** Equality check: compare points P&Q. */
+    equals(other) {
+      const { X: X1, Y: Y1, Z: Z1 } = this;
+      const { X: X2, Y: Y2, Z: Z2 } = apoint(other);
+      const X1Z2 = M(X1 * Z2);
+      const X2Z1 = M(X2 * Z1);
+      const Y1Z2 = M(Y1 * Z2);
+      const Y2Z1 = M(Y2 * Z1);
+      return X1Z2 === X2Z1 && Y1Z2 === Y2Z1;
+    }
+    is0() {
+      return this.equals(I);
+    }
+    /** Flip point over y coordinate. */
+    negate() {
+      return new _Point(this.X, M(-this.Y), this.Z);
+    }
+    /** Point doubling: P+P, complete formula. */
+    double() {
+      return this.add(this);
+    }
+    /**
+     * Point addition: P+Q, complete, exception-free formula
+     * (Renes-Costello-Batina, algo 1 of [2015/1060](https://eprint.iacr.org/2015/1060)).
+     * Cost: `12M + 0S + 3*a + 3*b3 + 23add`.
+     */
+    // prettier-ignore
+    add(other) {
+      const { X: X1, Y: Y1, Z: Z1 } = this;
+      const { X: X2, Y: Y2, Z: Z2 } = apoint(other);
+      const a = 0n;
+      const b = _b;
+      let X3 = 0n, Y3 = 0n, Z3 = 0n;
+      const b3 = M(b * 3n);
+      let t0 = M(X1 * X2), t1 = M(Y1 * Y2), t2 = M(Z1 * Z2), t3 = M(X1 + Y1);
+      let t4 = M(X2 + Y2);
+      t3 = M(t3 * t4);
+      t4 = M(t0 + t1);
+      t3 = M(t3 - t4);
+      t4 = M(X1 + Z1);
+      let t5 = M(X2 + Z2);
+      t4 = M(t4 * t5);
+      t5 = M(t0 + t2);
+      t4 = M(t4 - t5);
+      t5 = M(Y1 + Z1);
+      X3 = M(Y2 + Z2);
+      t5 = M(t5 * X3);
+      X3 = M(t1 + t2);
+      t5 = M(t5 - X3);
+      Z3 = M(a * t4);
+      X3 = M(b3 * t2);
+      Z3 = M(X3 + Z3);
+      X3 = M(t1 - Z3);
+      Z3 = M(t1 + Z3);
+      Y3 = M(X3 * Z3);
+      t1 = M(t0 + t0);
+      t1 = M(t1 + t0);
+      t2 = M(a * t2);
+      t4 = M(b3 * t4);
+      t1 = M(t1 + t2);
+      t2 = M(t0 - t2);
+      t2 = M(a * t2);
+      t4 = M(t4 + t2);
+      t0 = M(t1 * t4);
+      Y3 = M(Y3 + t0);
+      t0 = M(t5 * t4);
+      X3 = M(t3 * X3);
+      X3 = M(X3 - t0);
+      t0 = M(t3 * t1);
+      Z3 = M(t5 * Z3);
+      Z3 = M(Z3 + t0);
+      return new _Point(X3, Y3, Z3);
+    }
+    subtract(other) {
+      return this.add(apoint(other).negate());
+    }
+    /**
+     * Point-by-scalar multiplication. Scalar must be in range 1 <= n < CURVE.n.
+     * Uses {@link wNAF} for base point.
+     * Uses fake point to mitigate side-channel leakage.
+     * @param n scalar by which point is multiplied
+     * @param safe safe mode guards against timing attacks; unsafe mode is faster
+     */
+    multiply(n, safe = true) {
+      if (!safe && n === 0n)
+        return I;
+      FnIsValidNot0(n);
+      if (n === 1n)
+        return this;
+      if (this.equals(G))
+        return wNAF(n).p;
+      let p = I;
+      let f = G;
+      for (let d = this; n > 0n; d = d.double(), n >>= 1n) {
+        if (n & 1n)
+          p = p.add(d);
+        else if (safe)
+          f = f.add(d);
+      }
+      return p;
+    }
+    multiplyUnsafe(scalar) {
+      return this.multiply(scalar, false);
+    }
+    /** Convert point to 2d xy affine point. (X, Y, Z) ∋ (x=X/Z, y=Y/Z) */
+    toAffine() {
+      const { X: x, Y: y, Z: z } = this;
+      if (this.equals(I))
+        return { x: 0n, y: 0n };
+      if (z === 1n)
+        return { x, y };
+      const iz = invert(z, P);
+      if (M(z * iz) !== 1n)
+        err("inverse invalid");
+      return { x: M(x * iz), y: M(y * iz) };
+    }
+    /** Checks if the point is valid and on-curve. */
+    assertValidity() {
+      const { x, y } = this.toAffine();
+      FpIsValidNot0(x);
+      FpIsValidNot0(y);
+      return M(y * y) === koblitz(x) ? this : err("bad point: not on curve");
+    }
+    /** Converts point to 33/65-byte Uint8Array. */
+    toBytes(isCompressed = true) {
+      const { x, y } = this.assertValidity().toAffine();
+      const x32b = numTo32b(x);
+      if (isCompressed)
+        return concatBytes(getPrefix(y), x32b);
+      return concatBytes(u8of(4), x32b, numTo32b(y));
+    }
+    toHex(isCompressed) {
+      return bytesToHex(this.toBytes(isCompressed));
+    }
+  };
+  __publicField(_Point, "BASE");
+  __publicField(_Point, "ZERO");
+  var Point = _Point;
+  var G = new Point(Gx, Gy, 1n);
+  var I = new Point(0n, 1n, 0n);
+  Point.BASE = G;
+  Point.ZERO = I;
+  var doubleScalarMulUns = (R, u1, u2) => {
+    return G.multiply(u1, false).add(R.multiply(u2, false)).assertValidity();
+  };
+  var bytesToNumBE = (b) => big("0x" + (bytesToHex(b) || "0"));
+  var sliceBytesNumBE = (b, from, to) => bytesToNumBE(b.subarray(from, to));
+  var B256 = 2n ** 256n;
+  var numTo32b = (num) => hexToBytes(padh(arange(num, 0n, B256), L2));
+  var secretKeyToScalar = (secretKey) => {
+    const num = bytesToNumBE(abytes(secretKey, L, "secret key"));
+    return arange(num, 1n, N, "invalid secret key: outside of range");
+  };
+  var getPublicKey = (privKey, isCompressed = true) => {
+    return G.multiply(secretKeyToScalar(privKey)).toBytes(isCompressed);
+  };
+  var isValidSecretKey = (secretKey) => {
+    try {
+      return !!secretKeyToScalar(secretKey);
+    } catch (error) {
+      return false;
+    }
+  };
+  var isValidPublicKey = (publicKey, isCompressed) => {
+    const { publicKey: comp, publicKeyUncompressed } = lengths;
+    try {
+      const l = publicKey.length;
+      if (isCompressed === true && l !== comp)
+        return false;
+      if (isCompressed === false && l !== publicKeyUncompressed)
+        return false;
+      return !!Point.fromBytes(publicKey);
+    } catch (error) {
+      return false;
+    }
+  };
+  var _sha = "SHA-256";
+  var hashes = {
+    hmacSha256Async: async (key, message) => {
+      const s = subtle();
+      const name = "HMAC";
+      const k = await s.importKey("raw", key, { name, hash: { name: _sha } }, false, ["sign"]);
+      return u8n(await s.sign(name, k, message));
+    },
+    hmacSha256: void 0,
+    sha256Async: async (msg) => u8n(await subtle().digest(_sha, msg)),
+    sha256: void 0
+  };
+  var NULL = u8n(0);
+  var byte0 = u8of(0);
+  var byte1 = u8of(1);
+  var randomSecretKey = (seed = randomBytes(lengths.seed)) => {
+    abytes(seed);
+    if (seed.length < lengths.seed || seed.length > 1024)
+      err("expected 40-1024b");
+    const num = M(bytesToNumBE(seed), N - 1n);
+    return numTo32b(num + 1n);
+  };
+  var createKeygen = (getPublicKey2) => (seed) => {
+    const secretKey = randomSecretKey(seed);
+    return { secretKey, publicKey: getPublicKey2(secretKey) };
+  };
+  var keygen = createKeygen(getPublicKey);
+  var utils = {
+    isValidSecretKey,
+    isValidPublicKey,
+    randomSecretKey
+  };
+  var getTag = (tag) => Uint8Array.from("BIP0340/" + tag, (c) => c.charCodeAt(0));
+  var T_AUX = "aux";
+  var T_NONCE = "nonce";
+  var T_CHALLENGE = "challenge";
+  var taggedHash = (tag, ...messages) => {
+    const fn = callHash("sha256");
+    const tagH = fn(getTag(tag));
+    return fn(concatBytes(tagH, tagH, ...messages));
+  };
+  var taggedHashAsync = async (tag, ...messages) => {
+    const fn = hashes.sha256Async;
+    const tagH = await fn(getTag(tag));
+    return await fn(concatBytes(tagH, tagH, ...messages));
+  };
+  var extpubSchnorr = (priv) => {
+    const d_ = secretKeyToScalar(priv);
+    const p = G.multiply(d_);
+    const { x, y } = p.assertValidity().toAffine();
+    const d = isEven(y) ? d_ : modN(-d_);
+    const px = numTo32b(x);
+    return { d, px };
+  };
+  var bytesModN = (bytes) => modN(bytesToNumBE(bytes));
+  var challenge = (...args) => bytesModN(taggedHash(T_CHALLENGE, ...args));
+  var challengeAsync = async (...args) => bytesModN(await taggedHashAsync(T_CHALLENGE, ...args));
+  var pubSchnorr = (secretKey) => {
+    return extpubSchnorr(secretKey).px;
+  };
+  var keygenSchnorr = createKeygen(pubSchnorr);
+  var prepSigSchnorr = (message, secretKey, auxRand) => {
+    const { px, d } = extpubSchnorr(secretKey);
+    return { m: abytes(message), px, d, a: abytes(auxRand, L) };
+  };
+  var extractK = (rand) => {
+    const k_ = bytesModN(rand);
+    if (k_ === 0n)
+      err("sign failed: k is zero");
+    const { px, d } = extpubSchnorr(numTo32b(k_));
+    return { rx: px, k: d };
+  };
+  var createSigSchnorr = (k, px, e, d) => {
+    return concatBytes(px, numTo32b(modN(k + e * d)));
+  };
+  var E_INVSIG = "invalid signature produced";
+  var signSchnorr = (message, secretKey, auxRand = randomBytes(L)) => {
+    const { m, px, d, a } = prepSigSchnorr(message, secretKey, auxRand);
+    const aux = taggedHash(T_AUX, a);
+    const t = numTo32b(d ^ bytesToNumBE(aux));
+    const rand = taggedHash(T_NONCE, t, px, m);
+    const { rx, k } = extractK(rand);
+    const e = challenge(rx, px, m);
+    const sig = createSigSchnorr(k, rx, e, d);
+    if (!verifySchnorr(sig, m, px))
+      err(E_INVSIG);
+    return sig;
+  };
+  var signSchnorrAsync = async (message, secretKey, auxRand = randomBytes(L)) => {
+    const { m, px, d, a } = prepSigSchnorr(message, secretKey, auxRand);
+    const aux = await taggedHashAsync(T_AUX, a);
+    const t = numTo32b(d ^ bytesToNumBE(aux));
+    const rand = await taggedHashAsync(T_NONCE, t, px, m);
+    const { rx, k } = extractK(rand);
+    const e = await challengeAsync(rx, px, m);
+    const sig = createSigSchnorr(k, rx, e, d);
+    if (!await verifySchnorrAsync(sig, m, px))
+      err(E_INVSIG);
+    return sig;
+  };
+  var callSyncAsyncFn = (res, later) => {
+    return res instanceof Promise ? res.then(later) : later(res);
+  };
+  var _verifSchnorr = (signature, message, publicKey, challengeFn) => {
+    const sig = abytes(signature, L2, "signature");
+    const msg = abytes(message, void 0, "message");
+    const pub = abytes(publicKey, L, "publicKey");
+    try {
+      const x = bytesToNumBE(pub);
+      const y = lift_x(x);
+      const y_ = isEven(y) ? y : M(-y);
+      const P_ = new Point(x, y_, 1n).assertValidity();
+      const px = numTo32b(P_.toAffine().x);
+      const r = sliceBytesNumBE(sig, 0, L);
+      arange(r, 1n, P);
+      const s = sliceBytesNumBE(sig, L, L2);
+      arange(s, 1n, N);
+      const i = concatBytes(numTo32b(r), px, msg);
+      return callSyncAsyncFn(challengeFn(i), (e) => {
+        const { x: x2, y: y2 } = doubleScalarMulUns(P_, s, modN(-e)).toAffine();
+        if (!isEven(y2) || x2 !== r)
+          return false;
+        return true;
+      });
+    } catch (error) {
+      return false;
+    }
+  };
+  var verifySchnorr = (s, m, p) => _verifSchnorr(s, m, p, challenge);
+  var verifySchnorrAsync = async (s, m, p) => _verifSchnorr(s, m, p, challengeAsync);
+  var schnorr = {
+    keygen: keygenSchnorr,
+    getPublicKey: pubSchnorr,
+    sign: signSchnorr,
+    verify: verifySchnorr,
+    signAsync: signSchnorrAsync,
+    verifyAsync: verifySchnorrAsync
+  };
+  var W = 8;
+  var scalarBits = 256;
+  var pwindows = Math.ceil(scalarBits / W) + 1;
+  var pwindowSize = 2 ** (W - 1);
+  var precompute = () => {
+    const points = [];
+    let p = G;
+    let b = p;
+    for (let w = 0; w < pwindows; w++) {
+      b = p;
+      points.push(b);
+      for (let i = 1; i < pwindowSize; i++) {
+        b = b.add(p);
+        points.push(b);
+      }
+      p = b.double();
+    }
+    return points;
+  };
+  var Gpows = void 0;
+  var ctneg = (cnd, p) => {
+    const n = p.negate();
+    return cnd ? n : p;
+  };
+  var wNAF = (n) => {
+    const comp = Gpows || (Gpows = precompute());
+    let p = I;
+    let f = G;
+    const pow_2_w = 2 ** W;
+    const maxNum = pow_2_w;
+    const mask = big(pow_2_w - 1);
+    const shiftBy = big(W);
+    for (let w = 0; w < pwindows; w++) {
+      let wbits = Number(n & mask);
+      n >>= shiftBy;
+      if (wbits > pwindowSize) {
+        wbits -= maxNum;
+        n += 1n;
+      }
+      const off = w * pwindowSize;
+      const offF = off;
+      const offP = off + Math.abs(wbits) - 1;
+      const isEven2 = w % 2 !== 0;
+      const isNeg = wbits < 0;
+      if (wbits === 0) {
+        f = f.add(ctneg(isEven2, comp[offF]));
+      } else {
+        p = p.add(ctneg(isNeg, comp[offP]));
+      }
+    }
+    if (n !== 0n)
+      err("invalid wnaf");
+    return { p, f };
+  };
+
+  // e.js
+  window.secp = { schnorr, utils };
+})();
+/*! Bundled license information:
+
+@noble/secp256k1/index.js:
+  (*! noble-secp256k1 - MIT License (c) 2019 Paul Miller (paulmillr.com) *)
+*/
+
+// Relie les téléphones par internet : chacun envoie son état, chiffré, à des relais publics de messages.
+// Deux familles : MQTT (rapide, mais ports parfois bloqués) et Nostr (port web normal, passe partout). Un seul relais en commun suffit.
 // Le code de la partie est dans le lien, après le #. Il sert de clé : sans le lien, on ne peut ni lire ni jouer.
 {
-const RELAIS=window.EVIDENCE_RELAIS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://mqtt.eclipseprojects.io:443/mqtt'];
+const RELAIS=window.EVIDENCE_RELAIS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'],
+  RELAIS2=window.EVIDENCE_RELAIS2||['wss://relay.damus.io','wss://nos.lol','wss://relay.primal.net','wss://nostr.mom','wss://relay.snort.social'],GENRE=27654;
+const PRE='evidence-'+(/^\?essai=([a-z0-9]{1,8})$/.exec(location.search)?.[1]||'');
 const lu=k=>{try{return localStorage.getItem(k)}catch{return null}},met=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
 const tire=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(x=>'abcdefghjkmnpqrstuvwxyz23456789'[x%31]).join('');
-let mien=lu('evidence-code');if(!/^[a-z0-9]{12}$/.test(mien||'')){mien=tire(12);met('evidence-code',mien)}
-const recuCode=location.hash.slice(1),code=/^[a-z0-9]{12}$/.test(recuCode)?recuCode:mien,base=location.href.split('#')[0],lien=base+'#'+code;
-window.EVIDENCE_LOCAL={hote:code===mien,enligne:true,adr:[lien],i:0,maj(){},chezMoi(){location.hash=mien},
+let mien=lu(PRE+'code');if(!/^[a-z0-9]{12}$/.test(mien||'')){mien=tire(12);met(PRE+'code',mien)}
+const recuCode=location.hash.slice(1),code=/^[a-z0-9]{12}$/.test(recuCode)?recuCode:mien,base=location.origin+location.pathname,lien=base+'#'+code;
+window.EVIDENCE_LOCAL={pre:PRE,hote:code===mien,enligne:true,adr:[lien],i:0,maj(){},chezMoi(){location.hash=mien},
   async partager(dire){try{if(navigator.share){await navigator.share({title:"L'Évidence",text:'Viens jouer avec moi à L\'Évidence !',url:lien});return}}catch(e){if(e.name==='AbortError')return}
     try{await navigator.clipboard.writeText(lien);dire('Lien copié. Colle-le dans ta conversation, puis reviens ici.')}catch{dire('Copie ce lien : '+lien)}}};
 addEventListener('hashchange',()=>location.reload());
@@ -2353,7 +2919,7 @@ const chiffre=async o=>{const iv=crypto.getRandomValues(new Uint8Array(12));retu
 const dechiffre=async b=>JSON.parse(td.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},cle,b.slice(12))));
 
 // un relais : connexion, abonnement, et nouvelle tentative si ça coupe
-const relais=RELAIS.map(url=>{const R={pret:false,ws:null,essai:0,vie:0};
+const relaisM=RELAIS.map(url=>{const R={pret:false,ws:null,essai:0,vie:0};
   R.ouvrir=()=>{let tampon=new Uint8Array(0),ws;try{ws=R.ws=new WebSocket(url,'mqtt')}catch{return}
     ws.binaryType='arraybuffer';R.vie=Date.now();
     ws.onopen=()=>ws.send(paquet(0x10,chaine('MQTT'),[4,2,0,40],chaine('evd'+moi+tire(4))));
@@ -2365,7 +2931,23 @@ const relais=RELAIS.map(url=>{const R={pret:false,ws:null,essai:0,vie:0};
         else if(t===3){const l=c[0]*256+c[1];recoit(td.decode(c.slice(2,2+l)).split('/').pop(),c.slice(2+l))}}};
     ws.onclose=ws.onerror=()=>{if(ws!==R.ws)return;R.ws=null;R.pret=false;voir();setTimeout(R.ouvrir,Math.min(15000,800*2**R.essai++))}};
   return R});
-const envoi=async o=>{const c=await chiffre(o);for(const R of relais)if(R.pret&&R.ws?.readyState===1)R.ws.send(paquet(0x30,chaine(sujet+'/'+moi),c))};
+// les relais Nostr : messages signés avec une clé jetable, d'un genre « éphémère » que les relais transmettent sans le garder
+const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),b64=b=>{let t='';for(const x of b)t+=String.fromCharCode(x);return btoa(t)},deb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+const secret=(secp.utils.randomSecretKey||secp.utils.randomPrivateKey)(),publique=hex(secp.schnorr.getPublicKey(secret));
+const relaisN=RELAIS2.map(url=>{const R={pret:false,ws:null,essai:0,vie:0,nostr:1};
+  R.ouvrir=()=>{let ws;try{ws=R.ws=new WebSocket(url)}catch{return}
+    R.vie=Date.now();
+    ws.onopen=()=>{ws.send(JSON.stringify(['REQ','e',{kinds:[GENRE],'#x':[sujet],since:Math.floor(Date.now()/1000)-7200}]));R.pret=true;R.essai=0;publier({q:1});voir()};
+    ws.onmessage=e=>{if(ws!==R.ws)return;R.vie=Date.now();let m;try{m=JSON.parse(e.data)}catch{return}
+      if(m[0]==='EVENT'&&typeof m[2]?.content==='string'&&m[2].content.length<30000){const[id,c]=m[2].content.split('.');try{recoit(id,deb64(c||''))}catch{}}
+      else if(m[0]==='CLOSED'&&m[1]==='e')ws.close()};
+    ws.onclose=ws.onerror=()=>{if(ws!==R.ws)return;R.ws=null;R.pret=false;voir();setTimeout(R.ouvrir,Math.min(20000,1000*2**R.essai++))}};
+  return R});
+const relais=[...relaisM,...relaisN],ouverts=t=>t.filter(R=>R.pret&&R.ws?.readyState===1);
+const envoi=async o=>{const c=await chiffre(o);for(const R of ouverts(relaisM))R.ws.send(paquet(0x30,chaine(sujet+'/'+moi),c));
+  const N=ouverts(relaisN);if(!N.length)return;const e={pubkey:publique,created_at:Math.floor(Date.now()/1000),kind:GENRE,tags:[['x',sujet]],content:moi+'.'+b64(c)};
+  const h=new Uint8Array(await crypto.subtle.digest('SHA-256',te.encode(JSON.stringify([0,e.pubkey,e.created_at,e.kind,e.tags,e.content]))));
+  e.id=hex(h);e.sig=hex(await secp.schnorr.signAsync(h,secret));const t=JSON.stringify(['EVENT',e]);for(const R of N)if(R.ws?.readyState===1)R.ws.send(t)};
 const publier=extra=>{if(extra)return envoi({n:dernier=Math.max(Date.now(),dernier+1),s:etat,...extra});   // q:1 = « je viens d'arriver, qui est là ? »
   if(prevu)return;prevu=setTimeout(()=>{prevu=0;envoi({n:dernier=Math.max(Date.now(),dernier+1),s:etat})},120)};
 const recoit=async(id,b)=>{if(id===moi||!/^[a-z0-9]{10}$/.test(id)||b.length>20000)return;let o;try{o=await dechiffre(b)}catch{return}
@@ -2380,8 +2962,8 @@ const voir=()=>{const ok=relais.some(R=>R.pret);if(ok)coupe=0;else coupe||=Date.
   let b=document.getElementById('coupe');const on=!ok&&Date.now()-coupe>2500;
   if(on&&!b){b=document.createElement('p');b.id='coupe';b.textContent='Connexion en cours… Vérifie que tu as internet.';document.body.append(b)}else if(!on&&b)b.remove()};
 setInterval(()=>{voir();const t=Date.now();let parti=false;for(const[id,p]of autres)if(t-p.vu>60000){autres.delete(id);parti=true}if(parti)donner()},1000);
-setInterval(()=>publier(),4000);
-setInterval(()=>relais.forEach(R=>{if(!R.ws)return;if(Date.now()-R.vie>45000)R.ws.close();else if(R.pret&&R.ws.readyState===1)R.ws.send(new Uint8Array([0xC0,0]))}),15000);
+setInterval(()=>publier(),5000);
+setInterval(()=>relais.forEach(R=>{if(!R.ws)return;if(Date.now()-R.vie>45000)R.ws.close();else if(R.pret&&!R.nostr&&R.ws.readyState===1)R.ws.send(new Uint8Array([0xC0,0]))}),15000);
 let ecran=null;const allume=async()=>{try{ecran=await navigator.wakeLock?.request('screen')}catch{}};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;allume();relais.forEach(R=>{if(Date.now()-R.vie>20000&&R.ws){const w=R.ws;R.ws=null;R.pret=false;w.close();R.essai=0;R.ouvrir()}else publier({q:1})})});
 document.addEventListener('click',allume,{once:true});
@@ -2509,7 +3091,7 @@ const QS=[
 const $=i=>document.getElementById(i),app=$('app'),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const mem=(st,k,v)=>{try{if(v===undefined)return JSON.parse(st.getItem(k));st.setItem(k,JSON.stringify(v))}catch{return null}};
 const LOC=window.EVIDENCE_LOCAL||null,MAX=LOC?30:12;   // LOC : jeu servi par l'appli, sans compte. MAX : joueurs humains
-const ls=(k,v)=>mem(localStorage,'evidence-'+k,v),ss=(k,v)=>mem(LOC?localStorage:sessionStorage,'evidence-'+k,v);
+const PRE=LOC?.pre||'evidence-',ls=(k,v)=>mem(localStorage,PRE+k,v),ss=(k,v)=>mem(LOC?localStorage:sessionStorage,PRE+k,v);
 // réponse lisible : numéro de case, mots remis dans l'ordre, ou texte tapé
 const aff=(q,v)=>{if(!v)return'';if(q.g){const t=(q.g.t[v-1]||'').replace(/<[^>]*>/g,'');return t||'case '+v}if(q.ci)return v.toUpperCase();if(q.ord)return[...v].map(i=>q.ord[i]).join(', ');return v};
 const DUREES=[45,60,90,0],duree=d=>d?d+' s':'Sans limite',choixD=v=>`<div class="stack"><b id="ld">Temps par question</b><div class="row du" role="group" aria-labelledby="ld">${DUREES.map(d=>`<button id="d${d}" class="${v===d?'go':''}" aria-pressed="${v===d}">${duree(d)}</button>`).join('')}</div></div>`;
