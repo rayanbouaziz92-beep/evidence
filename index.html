@@ -22,7 +22,7 @@ input{background:#fff;padding:8px 14px;width:100%;font-weight:500}label{font-wei
 .bar{height:12px;border-radius:9px;background:#0002;overflow:hidden}.bar i{display:block;height:100%;width:100%;background:var(--red);transform-origin:left}
 .ch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.row{display:flex;gap:10px}.row>*{flex:1}
 .tps{display:flex;align-items:center;gap:10px}.tps .bar{flex:1}.tps b{min-width:3em;text-align:right}
-.gr{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:8px;width:100%;max-width:440px;margin:auto}.gr button{min-height:62px;padding:4px;font-size:clamp(16px,5vw,21px);border-radius:12px}.gr svg{display:block;width:100%;max-height:56px}
+.gr{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:8px;width:100%;max-width:440px;margin:0 auto}.gr button{min-height:62px;padding:4px;font-size:clamp(16px,5vw,21px);border-radius:12px}.gr svg{display:block;width:100%;max-height:56px}
 .im button{padding:8px;display:grid;gap:4px;justify-items:center}.im svg{width:100%;height:84px}.ok{border-color:var(--red);box-shadow:0 0 0 4px var(--red)}button.ok:disabled{opacity:1}button.non:disabled{opacity:.4}
 .mat{display:grid;margin:auto;grid-template-columns:1fr auto 1fr auto 1fr;gap:8px 10px;align-items:center;width:100%;max-width:260px}.mat svg{width:100%;max-height:58px}
 .or{display:flex;align-items:center;gap:12px;text-align:left}.or>b{flex:none;width:30px;height:30px;border-radius:50%;border:2.5px solid;display:grid;place-items:center;font-size:16px}.or.pris{background:#fff3c0}.or.pris>b{background:var(--red);color:#fff;border-color:var(--red)}
@@ -2982,7 +2982,8 @@ window.claude={use:async n=>{if(n!=='room')return null;await pret;return room}};
 // Banque de questions. l = palier (0 à 11), q = question, pic = dessin (HTML), a = réponses acceptées,
 // n:1 = réponse en chiffres, c = choix proposés, s = réponse affichée, e = explication,
 // t = type (sert à varier les questions d'une partie), g = grille à toucher {n colonnes, t cases} (réponse = numéro de case),
-// ci = images au choix (réponse a, b, c ou d), ord = éléments à remettre dans l'ordre (réponse = positions).
+// ci = images au choix (réponse a, b, c ou d), ord = éléments à remettre dans l'ordre (réponse = positions),
+// mem = image à retenir, montrée ce nombre de secondes avant la question.
 const PALIERS=[92,84,75,66,57,48,39,30,21,13,6,2];
 const svg=(w,h,s)=>`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Dessin de la question" fill="none" stroke="#1d1633" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">${s}</svg>`;
 const grille=n=>{let s='';for(let i=0;i<=n;i++){const p=5+i*150/n;s+=`<path d="M5 ${p}H155M${p} 5V155"/>`}return svg(160,160,s)};
@@ -3003,6 +3004,17 @@ const cubes=(H,w=30)=>{const h=w*.56,z=w*1.12,n=H.length,X=n*w+6,Y=Math.max(...H
 const cote=s=>svg(60,60,'<path stroke="#0002" stroke-width="2" d="M8 8H52V52H8Z"/>'+[...s].map(c=>`<path stroke-width="6" d="${{H:'M8 8H52',D:'M52 8V52',B:'M8 52H52',G:'M8 8V52'}[c]}"/>`).join(''));
 const pave=C=>svg(100,100,C.map(([r,c])=>`<path fill="${B}" d="M${5+c*30} ${5+r*30}h30v30h-30Z"/>`).join(''));
 const coul=(m,c)=>`<span style="color:${({R:'#d4183d',B:'#1f5fe0',V:'#12854a',N:'#1d1633'})[c]}">${m}</span>`;
+// fils emmêlés : chaque lettre du haut passe par les colonnes données ; étoile sous la colonne e
+const etoile=(x,y)=>`<path fill="${J}" d="M${x} ${y-15}l4.500 9.500 10.500 1.300-7.700 7.200 2 10.300-9.300-5-9.300 5 2-10.300-7.700-7.200 10.500-1.300Z"/>`;
+const fils=(ch,e)=>{const n=ch.length,w=260/n,X=i=>w*(i+.5),P=ch[0].length,h=n>3?72:65,H=32+h*(P-1);
+  return svg(260,H+45,ch.map((c,i)=>{let d=`M${X(c[0])} 32`;for(let k=1;k<P;k++)d+=`C${X(c[k-1])} ${32+h*(k-.4)} ${X(c[k])} ${32+h*(k-.6)} ${X(c[k])} ${32+h*k}`;return `<path stroke="#fff" stroke-width="9" d="${d}"/><path d="${d}"/>`}).join('')+ch.map((c,i)=>txt(X(i),22,'ABCDE'[i],22,R)).join('')+etoile(X(e),H+22)).replace('<svg ','<svg style="max-height:310px" ')};
+const tab=(n,t,k=44)=>svg(n*k+8,t.length/n*k+8,t.map((x,i)=>{const X=4+(i%n)*k,Y=4+(i/n|0)*k;return `<path stroke-width="3" d="M${X} ${Y}h${k}v${k}h${-k}Z"/>`+(x?txt(X+k/2,Y+k/2+8,x,24,x==='?'?R:undefined):'')}).join(''));
+const formes=(n,t,k=52)=>svg(n*k,Math.ceil(t.length/n)*k,t.map(([f,c],i)=>forme(f,(i%n+.5)*k,((i/n|0)+.5)*k,c)).join(''));
+const points=p=>svg(100,80,p.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="6" fill="#1d1633" stroke="none"/>`).join(''));
+const taille=(t,z)=>`<span style="font-size:${z}px">${t}</span>`;
+const croix=svg(40,40,'<path stroke-width="6" d="M9 9L31 31M31 9L9 31"/>'),rond=svg(40,40,`<circle cx="20" cy="20" r="12" stroke="${R}" stroke-width="6"/>`);
+const roue=(x,l,c)=>`<circle cx="${x}" cy="60" r="31" stroke-width="9" stroke-dasharray="7 6.900"/><circle cx="${x}" cy="60" r="28" fill="${c}"/>`+txt(x,69,l,26);
+const poly=(n,r,cx,cy)=>[...Array(n)].map((_,i)=>{const a=-Math.PI/2+i*2*Math.PI/n;return[+(cx+r*Math.cos(a)).toFixed(1),+(cy+r*Math.sin(a)).toFixed(1)]});
 const QS=[
 {l:0,t:'mots',q:"Quel mot apparaît si tu lis de droite à gauche ?",pic:"EGIEN",a:["neige"],s:"NEIGE",e:"À l'envers, E G I E N donne N E I G E."},
 {l:0,t:'obs',q:"Quelle lettre n'apparaît qu'une seule fois ?",pic:"M T M S<br>T R S",a:["r"],s:"R",e:"M, T et S sont là deux fois. R est seul."},
@@ -3087,7 +3099,68 @@ const QS=[
 {l:11,t:'obs',q:"Combien de rectangles vois-tu en tout ? (un carré est aussi un rectangle)",pic:grille(3),n:1,a:["36"],s:"36",e:"On choisit 2 lignes sur 4 et 2 colonnes sur 4 : 6 fois 6."},
 {l:11,t:'code',q:"Pense à une calculatrice. Quel nombre remplace le point d'interrogation ?",pic:"6, 2, 5, 5, 4, 5, 6, ?, 7, 6",n:1,a:["3"],s:"3",e:"C'est le nombre de barres allumées pour afficher 0, 1, 2, 3… Le 7 en demande 3."},
 {l:11,t:'calc',q:"Chaque lettre est un chiffre différent. Quel nombre vaut ABCD ?",pic:"ABCD × 4 = DCBA",n:1,a:["2178"],s:"2178",e:"2178 × 4 = 8712. C'est le seul nombre qui marche."},
-{l:11,t:'calc',q:"Tu multiplies tous les nombres de 1 à 25 entre eux. Par combien de zéros se termine le résultat ?",n:1,a:["6"],s:"6",e:"Il y a un zéro par facteur 5 : un pour 5, 10, 15 et 20, et deux pour 25."}
+{l:11,t:'calc',q:"Tu multiplies tous les nombres de 1 à 25 entre eux. Par combien de zéros se termine le résultat ?",n:1,a:["6"],s:"6",e:"Il y a un zéro par facteur 5 : un pour 5, 10, 15 et 20, et deux pour 25."},
+{l:0,t:'memoire',mem:6,q:"Quelle forme était bleue ?",pic:formes(3,[['r',R],['c',B],['t',J]],70),c:["Le rond","Le carré","Le triangle"],a:["lecarre"],s:"le carré",e:"Rond rouge, carré bleu, triangle jaune."},
+{l:0,t:'fils',q:"Suis les fils. Quelle lettre mène à l'étoile ?",pic:fils([[0,1],[1,2],[2,0]],2),c:["A","B","C"],a:["b"],s:"B",e:"Le fil de B part vers la droite et arrive à l'étoile."},
+{l:0,t:'touche',q:"Touche le plus grand nombre.",g:{n:3,t:[taille(45,34),taille(89,30),taille(7,42),taille(62,24),taille(91,15),taille(38,36)]},a:["5"],s:"91",e:"C'est le plus petit écrit, mais le plus grand nombre."},
+{l:0,t:'image',q:"Lis ceci à voix haute. Quel animal entends-tu ?",pic:"100 GLIER",a:["sanglier","unsanglier","lesanglier"],s:"SANGLIER",e:"Cent-glier, sanglier."},
+{l:0,t:'ordre',q:"Range ces animaux du plus petit au plus grand.",ord:["Éléphant","Fourmi","Chat","Cheval"],a:["1230"],s:"fourmi, chat, cheval, éléphant",e:"Facile, si on ne touche pas trop vite."},
+{l:1,t:'differences',q:"Une case a changé entre l'image et la grille du dessous. Touche-la.",pic:formes(4,[['r',R],['t',J],['c',B],['r',J],['c',R],['r',B],['t',R],['c',J],['t',B],['c',B],['r',R],['t',J]]),g:{n:4,t:[['r',R],['t',J],['c',B],['r',J],['c',R],['r',B],['t',R],['r',J],['t',B],['c',B],['r',R],['t',J]].map(x=>une(...x))},a:["8"],s:"la case entourée en rouge",e:"Le carré jaune est devenu un rond jaune."},
+{l:1,t:'obs',q:"Quel dessin a le plus de points ?",ci:[points([[15,15],[40,12],[70,20],[25,45],[55,42],[85,50],[40,68]]),points([[50,12],[30,28],[70,28],[15,48],[50,45],[85,48],[32,68],[68,68]]),points([[14,14],[38,14],[62,14],[86,14],[26,40],[74,40],[14,66],[50,66],[86,66]]),points([[20,12],[80,12],[50,24],[20,40],[80,40],[50,52],[20,68],[80,68]])],a:["c"],s:"C",e:"A en a 7, B et D en ont 8, C en a 9."},
+{l:1,t:'mots',q:"Remets ces lettres dans l'ordre pour écrire une couleur.",pic:"E T V R",a:["vert"],s:"VERT",e:"V, E, R, T."},
+{l:1,t:'calc',q:"Dans un bus, il y a le chauffeur et 7 passagers. À l'arrêt, 3 passagers descendent et 5 montent. Combien de personnes y a-t-il maintenant dans le bus ?",n:1,a:["10"],s:"10",e:"7 − 3 + 5 = 9 passagers, plus le chauffeur."},
+{l:1,t:'ordre',q:"Remets dans l'ordre pour préparer des pâtes.",ord:["Égoutter les pâtes","Faire bouillir l'eau","Manger","Mettre les pâtes dans l'eau"],a:["1302"],s:"faire bouillir l'eau, mettre les pâtes, égoutter, manger",e:"Bon appétit."},
+{l:2,t:'illusion',q:"Regarde les deux traits rouges. Lequel est le plus long ?",pic:svg(260,120,`<path d="M65 20L50 35L65 50M195 20L210 35L195 50"/><path stroke="${R}" d="M50 35H210"/><path d="M35 75L50 90L35 105M225 75L210 90L225 105"/><path stroke="${R}" d="M50 90H210"/>`),c:["Celui du haut","Celui du bas","Ils sont égaux"],a:["ilssontegaux"],s:"« Ils sont égaux »",e:"Les pointes trompent l'œil, mais les deux traits ont la même longueur."},
+{l:2,t:'memoire',mem:7,q:"Quel nombre était au milieu ?",pic:"4 &nbsp; 7 &nbsp; 2 &nbsp; 9 &nbsp; 5",n:1,a:["2"],s:"2",e:"Il y avait 4, 7, 2, 9 et 5."},
+{l:2,t:'fils',q:"Suis les fils. Quelle lettre mène à l'étoile ?",pic:fils([[0,2,1],[1,0,3],[2,3,0],[3,1,2]],0),c:["A","B","C","D"],a:["c"],s:"C",e:"Le fil de C part à droite, puis revient tout à gauche."},
+{l:2,t:'temps',q:"Nous sommes le 28 décembre. Dans une semaine, on sera le combien de janvier ?",n:1,a:["4"],s:"le 4 janvier",e:"Décembre a 31 jours : 3 jours pour finir le mois, puis encore 4."},
+{l:2,t:'touche',q:"C'est aux croix de jouer. Touche la case qui les fait gagner tout de suite.",g:{n:3,t:[croix,rond,'','',croix,rond,rond,'','']},a:["9"],s:"la case entourée en rouge",e:"Elle termine la diagonale qui part d'en haut à gauche."},
+{l:3,t:'miroir',q:"Quelle lettre reste pareille quand on la regarde dans un miroir ?",c:["B","F","M","R"],a:["m"],s:"M",e:"Le côté gauche et le côté droit du M sont identiques. Le B, lui, aurait ses bosses à gauche."},
+{l:3,t:'sudoku',q:"Chaque ligne et chaque colonne contient les chiffres 1, 2, 3 et 4 une seule fois. Lequel remplace le point d'interrogation ?",pic:tab(4,['','2','','4','3','?','','','','1','','','','','2','']),n:1,a:["4"],s:"4",e:"Il y a déjà un 3 sur la ligne, un 2 et un 1 dans la colonne. Il reste le 4."},
+{l:3,t:'ordre',q:"Range ces quantités de la plus petite à la plus grande.",ord:["Une demi-douzaine","Une dizaine","Un trio","Une douzaine"],a:["2013"],s:"un trio, une demi-douzaine, une dizaine, une douzaine",e:"3, 6, 10 et 12."},
+{l:3,t:'touche',q:"Un de ces mots cache un nombre. Touche-le.",g:{n:2,t:["TABLE","POMME","SALADE","HUÎTRE","CARTON","VIOLON"]},a:["4"],s:"HUÎTRE",e:"HUITre commence par huit."},
+{l:3,t:'temps',q:"Un film commence à 22 h 45 et dure 1 h 50. À quelle heure finit-il ?",c:["0 h 25","0 h 35","0 h 45","1 h 35"],a:["0h35"],s:"0 h 35",e:"Une heure plus tard il est 23 h 45, puis 50 minutes de plus."},
+{l:4,t:'calc',q:"Chaque brique est la somme des deux briques en dessous. Quel nombre est tout en haut ?",pic:svg(220,140,[[80,8,'?'],[45,50,''],[115,50,''],[10,92,'3'],[80,92,'5'],[150,92,'2']].map(([x,y,t])=>`<path fill="${t==='?'?J:'#fff'}" d="M${x} ${y}h62v36h-62Z"/>`+txt(x+31,y+27,t,24,t==='?'?R:undefined)).join('')),n:1,a:["15"],s:"15",e:"Au milieu : 3 + 5 = 8 et 5 + 2 = 7. En haut : 8 + 7."},
+{l:4,t:'memoire',mem:8,q:"Combien y avait-il de ronds ?",pic:formes(3,[['r',R],['c',B],['r',J],['t',R],['r',B],['c',J],['t',B],['r',J],['c',R]]),n:1,a:["4"],s:"4",e:"4 ronds, 3 carrés et 2 triangles."},
+{l:4,t:'code',q:"Dans ce code, l'alphabet est à l'envers : A s'écrit Z, B s'écrit Y, C s'écrit X. Quel mot est écrit ici ?",pic:"XSZG",a:["chat","lechat","unchat"],s:"CHAT",e:"X donne C, S donne H, Z donne A et G donne T."},
+{l:4,t:'mots',q:"Quel même mot complète les trois lignes ?",pic:"POMME DE ____<br>____ CUITE<br>TREMBLEMENT DE ____",a:["terre","laterre"],s:"TERRE",e:"Pomme de terre, terre cuite et tremblement de terre."},
+{l:4,t:'logique',q:"Ali, Léa et Tom ont chacun un animal : un chat, un chien et un poisson. Qui a le poisson ?",pic:"Léa n'a pas le chien.<br>Ali n'a ni le chien<br>ni le poisson.",c:["Ali","Léa","Tom"],a:["lea"],s:"Léa",e:"Ali a forcément le chat. Léa n'a pas le chien, donc elle a le poisson."},
+{l:5,t:'fils',q:"Suis les fils. Quelle lettre mène à l'étoile ?",pic:fils([[0,3,1,2],[1,0,4,3],[2,4,0,1],[3,1,2,4],[4,2,3,0]],1),c:["A","B","C","D","E"],a:["c"],s:"C",e:"Le fil de C part à droite, revient tout à gauche, puis finit sur l'étoile."},
+{l:5,t:'espace',q:"Ces quatre roues se touchent. La roue A tourne vers la droite. Dans quel sens tourne la roue D ?",pic:svg(296,120,roue(40,'A',J)+roue(112,'B','#fff')+roue(184,'C','#fff')+roue(256,'D','#ff9db0')),c:["Vers la droite","Vers la gauche","Elle est bloquée"],a:["verslagauche"],s:"vers la gauche",e:"Le sens change à chaque roue : droite, gauche, droite, gauche."},
+{l:5,t:'puzzle',q:"Quelle pièce bouche le trou, sans la tourner ?",pic:pave([[0,0],[0,1],[1,0],[2,0],[2,1],[2,2]]).replace('</svg>','<path stroke-dasharray="5 7" d="M65 5H95V65"/></svg>'),ci:[pave([[0,0],[1,0],[1,1]]),pave([[0,1],[1,0],[1,1]]),pave([[0,0],[0,1],[1,1]]),pave([[0,0],[0,1],[1,0]])],a:["b"],s:"B",e:"Il manque une case en haut à droite, et les deux cases juste en dessous."},
+{l:5,t:'mots',q:"Lis une lettre sur deux, en commençant par la première. Quel mot trouves-tu ?",pic:"SXOALBECIDL",a:["soleil","lesoleil"],s:"SOLEIL",e:"S, O, L, E, I, L."},
+{l:5,t:'enigme',q:"Le père de Zoé a cinq filles : Lala, Lélé, Lili, Lolo et… Comment s'appelle la cinquième ?",a:["zoe"],s:"Zoé",e:"C'est le père de Zoé, c'est écrit au début."},
+{l:6,t:'touche',q:"Une seule bombe est cachée sous un point d'interrogation. Un chiffre dit combien de bombes touchent sa case, même en diagonale. Touche la bombe.",g:{n:4,t:[..."????1???????????"].map((x,i)=>i===14?'1':x)},a:["10"],s:"la case entourée en rouge",e:"C'est la seule case qui touche les deux chiffres 1 à la fois."},
+{l:6,t:'enigme',q:"Quel même mot désigne un fruit et une personne qui défend les gens au tribunal ?",a:["avocat","unavocat","lavocat"],s:"AVOCAT",e:"On le mange, ou il plaide."},
+{l:6,t:'memoire',mem:10,q:"Quel mot n'était PAS dans la liste ?",pic:"TABLE &nbsp; CHIEN<br>LUNE &nbsp; PAIN<br>VÉLO &nbsp; FLEUR<br>MER &nbsp; CLÉ",c:["LUNE","PAIN","ROUE","CLÉ"],a:["roue"],s:"ROUE",e:"Le vélo était là, mais pas la roue."},
+{l:6,t:'calc',q:"5 amis se retrouvent. Chacun serre une fois la main de tous les autres. Combien de poignées de main en tout ?",n:1,a:["10"],s:"10",e:"4 + 3 + 2 + 1. Une poignée de main compte pour deux personnes, il ne faut pas la compter deux fois."},
+{l:6,t:'enigme',q:"Un fermier a 17 moutons. Tous s'échappent, sauf 9. Combien lui en reste-t-il ?",n:1,a:["9"],s:"9",e:"« Tous sauf 9 » : il en reste donc 9."},
+{l:6,t:'suite',q:"Quel nombre vient ensuite ?",pic:"2, 3, 5, 9, 17, ?",n:1,a:["33"],s:"33",e:"On ajoute 1, puis 2, 4, 8, et donc 16."},
+{l:7,t:'espace',q:"Combien de petits cubes faut-il ajouter pour obtenir un gros cube de 3 sur 3 sur 3 ?",pic:cubes([[3,2,1],[2,1,0],[1,0,0]]),n:1,a:["17"],s:"17",e:"Un gros cube en contient 27, et il y en a déjà 10."},
+{l:7,t:'code',q:"Quel nombre remplace le point d'interrogation ?",pic:"BAC = 6<br>CAFÉ = 15<br>BEC = ?",n:1,a:["10"],s:"10",e:"A vaut 1, B vaut 2, C vaut 3… On additionne : 2 + 5 + 3."},
+{l:7,t:'ordre',q:"Range ces parts de gâteau de la plus petite à la plus grande.",ord:["Un tiers","Trois quarts","La moitié","Un quart"],a:["3021"],s:"un quart, un tiers, la moitié, trois quarts",e:"Couper en 4 donne des parts plus petites que couper en 3."},
+{l:7,t:'suite',q:"Quelle flèche vient ensuite ?",pic:svg(250,50,[0,45,135,270].map((a,i)=>`<path transform="translate(${5+i*50} 5) rotate(${a} 20 20)" d="M20 34V7M10 17L20 7L30 17"/>`).join('')+txt(225,36,'?',32,R)),ci:[fleche(0),fleche(180),fleche(90),fleche(315)],a:["c"],s:"C",e:"Elle tourne d'un huitième de tour, puis de deux, puis de trois. La fois d'après, quatre : un demi-tour."},
+{l:7,t:'temps',q:"Combien de mois de l'année ont 28 jours ?",n:1,a:["12"],s:"12",e:"Tous les mois ont au moins 28 jours."},
+{l:8,t:'calc',q:"Une brique pèse 1 kilo plus la moitié d'une brique. Combien de kilos pèse une brique ?",n:1,a:["2"],s:"2 kilos",e:"Si une moitié est remplacée par 1 kilo, c'est que l'autre moitié pèse aussi 1 kilo."},
+{l:8,t:'mots',q:"Mélange toutes les lettres de ce mot pour trouver où il dort.",pic:"CHIEN",a:["niche","laniche","uneniche"],s:"NICHE",e:"Les cinq mêmes lettres, dans un autre ordre."},
+{l:8,t:'espace',q:"Tu coupes une pizza avec 3 coups de couteau bien droits, sans déplacer les parts. Combien de parts au maximum ?",n:1,a:["7"],s:"7",e:"Il ne faut pas que les trois coupes passent par le même point : une petite part se forme au milieu."},
+{l:8,t:'touche',q:"Chaque ligne, chaque colonne et chaque diagonale doit faire 15. Un seul chiffre est faux. Touche-le.",g:{n:3,t:[..."816358492"]},a:["6"],s:"la case entourée en rouge",e:"La ligne du milieu et la colonne de droite font 16. À leur croisement, il faudrait un 7."},
+{l:8,t:'enigme',q:"Quand j'avais 6 ans, ma sœur avait la moitié de mon âge. Aujourd'hui, j'ai 70 ans. Quel âge a ma sœur ?",n:1,a:["67"],s:"67 ans",e:"Elle avait 3 ans, donc 3 ans de moins que moi. Cela ne change jamais."},
+{l:9,t:'enigme',q:"Dans une famille, chaque garçon a autant de frères que de sœurs. Chaque fille a deux fois plus de frères que de sœurs. Combien y a-t-il d'enfants ?",n:1,a:["7"],s:"7",e:"4 garçons et 3 filles. Un garçon a 3 frères et 3 sœurs, une fille a 4 frères et 2 sœurs."},
+{l:9,t:'suite',q:"Quel nombre vient ensuite ?",pic:"77, 49, 36, 18, ?",n:1,a:["8"],s:"8",e:"On multiplie les deux chiffres : 7 × 7 = 49, 4 × 9 = 36, 3 × 6 = 18, 1 × 8 = 8."},
+{l:9,t:'temps',q:"Aujourd'hui, c'est lundi. Quel jour serons-nous dans 100 jours ?",c:["Mardi","Mercredi","Jeudi","Vendredi"],a:["mercredi"],s:"Mercredi",e:"98 jours font 14 semaines pile, donc un lundi. Il reste 2 jours."},
+{l:9,t:'obs',q:"Combien de traits droits faut-il pour relier chaque point à tous les autres points ?",pic:svg(180,170,poly(6,68,90,85).map(p=>pt(...p)).join('')),n:1,a:["15"],s:"15",e:"Le premier point a 5 traits, le suivant 4 nouveaux, puis 3, 2 et 1."},
+{l:9,t:'logique',q:"Combien de personnes faut-il réunir au minimum pour être sûr que deux d'entre elles sont nées le même mois ?",n:1,a:["13"],s:"13",e:"Avec 12 personnes, chacune peut avoir un mois différent. La 13e tombe forcément sur un mois déjà pris."},
+{l:10,t:'mots',q:"Ce proverbe a perdu ses voyelles et ses espaces. Lequel est-ce ?",pic:"QVLNFVLNBF",a:["quivoleunoeufvoleunboeuf"],s:"« Qui vole un œuf vole un bœuf »",e:"Q(ui) V(o)L(e) (u)N (œu)F V(o)L(e) (u)N B(œu)F."},
+{l:10,t:'enigme',q:"Une échelle est accrochée à un bateau. 3 barreaux sont sous l'eau. Les barreaux sont espacés de 20 cm et la mer monte de 20 cm par heure. Combien de barreaux sont sous l'eau après 2 heures ?",n:1,a:["3"],s:"3",e:"Le bateau flotte : il monte avec la mer, et l'échelle aussi."},
+{l:10,t:'calc',q:"Une voiture va à la mer à 30 km/h, puis revient par la même route à 60 km/h. Quelle est sa vitesse moyenne sur tout le trajet, en km/h ?",n:1,a:["40"],s:"40 km/h",e:"Pour 60 km : 2 heures à l'aller, 1 heure au retour. 120 km en 3 heures, cela fait 40."},
+{l:10,t:'obs',q:"Combien de carrés vois-tu en tout ?",pic:grille(4),n:1,a:["30"],s:"30",e:"16 petits, 9 de 2 sur 2, 4 de 3 sur 3, et le grand."},
+{l:10,t:'logique',q:"Un seau plein d'eau pèse 50 kilos. À moitié plein, il pèse 27 kilos. Combien de kilos pèse le seau vide ?",n:1,a:["4"],s:"4 kilos",e:"La moitié de l'eau pèse 23 kilos, donc toute l'eau 46. Il reste 4 kilos pour le seau."},
+{l:11,t:'suite',q:"Quel nombre vient ensuite ? (pense aux mots)",pic:"2, 4, 5, 6, 4, 3, 4, 4, 4, ?",n:1,a:["3"],s:"3",e:"On compte les lettres de un, deux, trois, quatre… Après neuf vient DIX, 3 lettres."},
+{l:11,t:'code',q:"On numérote les pages d'un livre de 1 à 100. Combien de chiffres faut-il écrire en tout ?",n:1,a:["192"],s:"192",e:"9 pages à un chiffre, 90 pages à deux chiffres (180), et 3 chiffres pour la page 100."},
+{l:11,t:'temps',q:"Une horloge met 5 secondes pour sonner 6 coups. Combien de secondes met-elle pour sonner 12 coups ?",n:1,a:["11"],s:"11 secondes",e:"Entre 6 coups, il y a 5 pauses d'une seconde. Entre 12 coups, il y en a 11."},
+{l:11,t:'calc',q:"Quel est le plus petit nombre que l'on peut diviser par 1, 2, 3, 4, 5, 6, 7, 8, 9 et 10 sans reste ?",n:1,a:["2520"],s:"2520",e:"8 × 9 × 5 × 7. Tous les autres sont déjà dedans."},
+{l:11,t:'obs',q:"Combien de triangles vois-tu en tout ?",pic:(p=>svg(230,215,`<path d="${p.flatMap((a,i)=>p.slice(i+1).map(b=>`M${a}L${b}`)).join('')}"/>`))(poly(5,100,115,112)),n:1,a:["35"],s:"35",e:"10 petits à une seule case, 10 faits de deux cases, 10 de trois cases et 5 de cinq cases."}
 ];
 
 </script><script>
@@ -3097,7 +3170,7 @@ const mem=(st,k,v)=>{try{if(v===undefined)return JSON.parse(st.getItem(k));st.se
 const LOC=window.EVIDENCE_LOCAL||null,MAX=LOC?30:12;   // LOC : jeu servi par l'appli, sans compte. MAX : joueurs humains
 const PRE=LOC?.pre||'evidence-',ls=(k,v)=>mem(localStorage,PRE+k,v),ss=(k,v)=>mem(LOC?localStorage:sessionStorage,PRE+k,v);
 // réponse lisible : numéro de case, mots remis dans l'ordre, ou texte tapé
-const aff=(q,v)=>{if(!v)return'';if(q.g){const t=(q.g.t[v-1]||'').replace(/<[^>]*>/g,'');return t||'case '+v}if(q.ci)return v.toUpperCase();if(q.ord)return[...v].map(i=>q.ord[i]).join(', ');return v};
+const aff=(q,v)=>{if(!v)return'';if(q.g){const t=(q.g.t[v-1]||'').replace(/<[^>]*>/g,'');return t&&t!=='?'?t:'case '+v}if(q.ci)return v.toUpperCase();if(q.ord)return[...v].map(i=>q.ord[i]).join(', ');return v};
 const DUREES=[45,60,90,0],duree=d=>d?d+' s':'Sans limite',choixD=v=>`<div class="stack"><b id="ld">Temps par question</b><div class="row du" role="group" aria-labelledby="ld">${DUREES.map(d=>`<button id="d${d}" class="${v===d?'go':''}" aria-pressed="${v===d}">${duree(d)}</button>`).join('')}</div></div>`;
 const regle='12 questions, de plus en plus dures. Une erreur n\'élimine personne. À la fin, vous voyez qui a répondu quoi.';
 const F=3,rid=()=>Math.random().toString(36).slice(2,9);
@@ -3105,8 +3178,10 @@ const pid=ss('pid')||rid();ss('pid',pid);
 let nom=ls('nom')||'',room=null,etat='attente',peers=[];
 if(LOC&&Date.now()-(ss('date')||0)>108e5){ss('G',null);ss('chez',null)}   // une partie de plus de 3 h est oubliée
 let G=ss('G'),chez=ss('chez'),moi=ss('moi')||{};   // G : état du jeu, tenu par l'animateur
-if(G?.f!==F)G=null;let hote=!!G,cle='',fin=0,vu=0,voir=false;
-const norm=s=>String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
+if(G?.f!==F)G=null;let hote=!!G,cle='',fin=0,vu=0,voir=false,minK='',memFin=0;
+// questions de mémoire : l'image est montrée quelques secondes, puis la question arrive
+const retient=()=>!!(G?.ph==='q'&&G.P[pid]&&QS[G.q[G.lv]].mem&&moi.k!==kq()&&(minK!==kq()||Date.now()<memFin));
+const norm=s=>String(s).toLowerCase().replace(/œ/g,'oe').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
 const juste=(q,v)=>{if(!v)return false;if(q.n){const x=parseFloat(String(v).replace(/\s/g,'').replace(',','.'));return q.a.some(a=>+a===x)}return q.a.includes(norm(v))};
 
 // ---- liaison entre téléphones : chacun publie son état, l'animateur publie la partie ----
@@ -3154,7 +3229,7 @@ const clic=(id,f)=>{const e=$(id);if(e)e.onclick=f};
 // ---- écrans ----
 const dessiner=()=>{
   if(G&&!hote&&!chez)G=null;if(voir&&G&&G.ph!=='lobby')voir=false;
-  const jeu=G&&G.ph!=='lobby',k=voir?'voir':[etat,!!G,hote,G?.id,G?.ph,G?.lv,moi.k,chez,G?'':parties().map(p=>p.pid+p.g.ph).join(),G?.ph==='lobby'?JSON.stringify(inscrits())+G.d+LOC?.adr:'' ].join('|');
+  const jeu=G&&G.ph!=='lobby',k=voir?'voir':[etat,!!G,hote,G?.id,G?.ph,G?.lv,moi.k,retient(),chez,G?'':parties().map(p=>p.pid+p.g.ph).join(),G?.ph==='lobby'?JSON.stringify(inscrits())+G.d+LOC?.adr:'' ].join('|');
   if(k===cle)return maj();
   const saisi=$('nom')?.value,foc=document.activeElement?.id;cle=k;
   if(voir)final();else if(!G)accueil();else if(!jeu)salon();else if(G.ph==='q')question();else if(G.ph==='r')bilan();else final();
@@ -3182,11 +3257,12 @@ const tete=()=>`<div class="top"><span class="big">Question ${G.lv+1} sur 12</sp
 const dessinQ=q=>q.pic?`<div class="pic ${q.pic.replace(/<[^>]*>/g,'').length>24&&!q.pic.startsWith('<svg')?'sm':''}"><div>${q.pic}</div></div>`:'';
 const grilleQ=(q,ok)=>`<div class="gr" style="--n:${q.g.n}">${q.g.t.map((x,i)=>`<button ${ok?'':`id="g${i}"`} aria-label="Case ${i+1}${x.includes('<svg')?'':' '+x.replace(/<[^>]*>/g,'')}" ${ok?'disabled':''} class="${ok?q.a[0]==i+1?'ok':'non':''}">${x}</button>`).join('')}</div>`;
 const imagesQ=(q,ok)=>`<div class="ch im">${q.ci.map((x,i)=>`<button ${ok?'':`id="i${i}"`} ${ok?'disabled':''} class="${ok?q.a[0]==='abcd'[i]?'ok':'non':''}"><b>${'ABCD'[i]}</b>${x}</button>`).join('')}</div>`;
-let minK='',rang=[];   // rang : ordre touché dans les questions « range »
+let rang=[];   // rang : ordre touché dans les questions « range »
 const ordreQ=q=>`<div class="stack">${q.ord.map((x,i)=>`<button id="o${i}" class="or"><b></b><span>${x}</span></button>`).join('')}<button class="go" id="ov">Valider l'ordre</button></div><p class="note">Touche-les dans l'ordre. Touche encore une fois pour enlever.</p>`;
 const majO=q=>{q.ord.forEach((_,i)=>{const b=$('o'+i),p=rang.indexOf(i);b.classList.toggle('pris',p>=0);b.firstChild.textContent=p<0?'':p+1});$('ov').disabled=rang.length<q.ord.length};
-const question=()=>{const q=QS[G.q[G.lv]],P=G.P[pid],fait=moi.k===kq();if(minK!==kq()){minK=kq();rang=[];fin=G.d?Date.now()+G.d*1000:Infinity}
- app.innerHTML=`${tete()}${G.d?'<div class="tps"><div class="bar"><i id="t"></i></div><b id="sec"></b></div>':''}<h2>${q.q}</h2>${dessinQ(q)}
+const question=()=>{const q=QS[G.q[G.lv]],P=G.P[pid],fait=moi.k===kq();if(minK!==kq()){minK=kq();rang=[];const m=(q.mem||0)*1000;memFin=Date.now()+m;fin=G.d?Date.now()+m+G.d*1000:Infinity}
+ if(retient()){app.innerHTML=`${tete()}<h2>Regarde bien, tout va disparaître dans <span id="mt">${q.mem}</span> s.</h2>${dessinQ(q)}`;return}
+ app.innerHTML=`${tete()}${G.d?'<div class="tps"><div class="bar"><i id="t"></i></div><b id="sec"></b></div>':''}<h2>${q.q}</h2>${q.mem?'':dessinQ(q)}
  ${!P?'<p>Tu regardes cette partie. Tu joueras à la prochaine.</p>':fait?`<h2>Réponse envoyée : ${esc(aff(q,moi.v)||'rien')}</h2><p id="att">On attend les autres…</p>`:
  (q.c?`<div class="ch">${q.c.map((c,i)=>`<button id="c${i}">${c}</button>`).join('')}</div>`:q.g?grilleQ(q):q.ci?imagesQ(q):q.ord?ordreQ(q):`<form id="f" class="stack"><label for="v">${q.n?'Ta réponse en chiffres':'Ta réponse'}<input id="v" ${q.n?'inputmode="decimal"':'autocapitalize="characters"'} autocomplete="off" maxlength="40"></label><button class="go">Valider</button></form>`)}
  ${hote&&!G.solo?'<button id="stop" class="push">Fermer la question maintenant</button>':''}`;
@@ -3220,7 +3296,7 @@ const final=()=>{const R=voir?ls('recap'):G,t=Object.entries(R.P).sort((a,b)=>b[
  ${recap(R)}${voir?'<button class="red fix" id="ret">Retour</button>':`${hote?'<button class="red fix" id="re">Rejouer</button>':''}<button id="q">Retour à l'accueil</button>`}`;
  clic('ret',()=>{voir=false;dessiner();scrollTo(0,0)});
  clic('re',()=>{if(G.solo)lancer();else{G={...G,ph:'lobby',id:rid(),P:{},q:[],lv:0};moi={};envoyer();dessiner()}});clic('q',quitter)};
-const maj=()=>{if(G?.ph!=='q')return;const t=Math.max(0,fin-Date.now());if($('t')){$('t').style.transform=`scaleX(${t/G.d/1000})`;$('sec').textContent=Math.ceil(t/1000)+' s'}
+const maj=()=>{if(G?.ph!=='q')return;if($('mt')){if(!retient())return dessiner();$('mt').textContent=Math.ceil((memFin-Date.now())/1000)}const t=Math.max(0,Math.min(fin-Date.now(),G.d*1000||Infinity));if($('t')){$('t').style.transform=`scaleX(${t/G.d/1000})`;$('sec').textContent=Math.ceil(t/1000)+' s'}
  const ids=Object.keys(G.P),n=ids.filter(rep).length;if($('att'))$('att').textContent=`${n} réponse${n>1?'s':''} sur ${ids.length}`;
  if(!t&&G.P[pid]&&moi.k!==kq()){const v=$('v')?.value.trim();repondre(v||'');return}
  if(hote&&(n===ids.length||Date.now()>fin+2500))fermer()};
